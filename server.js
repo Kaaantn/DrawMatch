@@ -28,7 +28,7 @@ function calcSimilarity(f1, f2) {
       if (d1 === d2) matching++;
     }
   }
-  if (relevant < 30) return 0; // too few drawn pixels
+  if (relevant === 0) return 0;
   return Math.round((matching / relevant) * 100);
 }
 
@@ -68,12 +68,12 @@ io.on('connection', (socket) => {
 
   socket.on('scan', ({ nickname, fingerprint, preview }) => {
     // Find best matching candidate in queue
-    let best = null, bestScore = 0, bestIdx = -1;
+    let best = null, bestScore = -1, bestIdx = -1;
 
     for (let i = 0; i < queue.length; i++) {
       if (queue[i].id === socket.id) continue;
       const score = calcSimilarity(fingerprint, queue[i].fingerprint);
-      if (score > bestScore) {
+      if (best === null || score > bestScore) {
         bestScore = score;
         best = queue[i];
         bestIdx = i;
