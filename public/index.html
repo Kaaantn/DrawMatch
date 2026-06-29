@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>DrawMatch</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg:       #060b18;
+      --surface:  #0c1829;
+      --surface2: #111f3a;
+      --border:   #1a3060;
+      --blue:     #3b82f6;
+      --blue2:    #2563eb;
+      --blue-lt:  #60a5fa;
+      --cyan:     #22d3ee;
+      --text:     #e2e8f0;
+      --muted:    #94a3b8;
+      --danger:   #ef4444;
+      --success:  #22c55e;
+    }
+
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ── SCREENS ── */
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 20px;
+    }
+    .screen.active { display: flex; }
+
+    /* ── LOGO ── */
+    .logo { font-size: 2.6rem; font-weight: 900; letter-spacing: -2px; line-height: 1; }
+    .logo .w {
+      display: inline-block;
+      color: var(--blue);
+      animation: flipWM 2s ease-in-out infinite;
+      text-shadow: 0 0 24px rgba(59,130,246,.7);
+    }
+    .logo-tagline {
+      font-size: .72rem;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: center;
+      margin-top: -6px;
+    }
+    @keyframes flipWM {
+      from { transform: perspective(200px) rotateX(0deg); }
+      to   { transform: perspective(200px) rotateX(360deg); }
+    }
+
+    /* ── INPUTS ── */
+    input[type=text], input[type=password] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 1rem;
+      padding: 12px 16px;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(59,130,246,.15); }
+    input::placeholder { color: var(--muted); }
+
+    /* ── BUTTONS ── */
+    .btn {
+      border: none; border-radius: 10px; cursor: pointer;
+      font-family: inherit; font-size: .95rem; font-weight: 600;
+      padding: 12px 28px; transition: all .2s; width: 100%;
+    }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: var(--blue2); box-shadow: 0 0 24px rgba(59,130,246,.45); transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-ghost {
+      background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .btn-ghost:hover { border-color: var(--blue); color: var(--blue-lt); }
+    .btn-scan {
+      background: linear-gradient(135deg, var(--blue), var(--cyan));
+      color: #fff; font-size: 1rem; letter-spacing: 3px; text-transform: uppercase;
+      padding: 14px 48px; border-radius: 12px;
+      box-shadow: 0 0 32px rgba(59,130,246,.4);
+    }
+    .btn-scan:hover { box-shadow: 0 0 56px rgba(59,130,246,.7); transform: translateY(-2px); }
+
+    /* ════════════════════════════════
+       SCREEN 1 — NICKNAME
+    ════════════════════════════════ */
+    #s-nick {
+      background: radial-gradient(ellipse at 50% 40%, #0d1f3c 0%, var(--bg) 70%);
+    }
+    .nick-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 36px 44px;
+      display: flex; flex-direction: column; align-items: center; gap: 22px;
+      width: 100%; max-width: 380px;
+      box-shadow: 0 0 60px rgba(59,130,246,.08);
+    }
+    .nick-desc { color: var(--muted); font-size: .88rem; text-align: center; line-height: 1.5; }
+    .admin-hint { color: var(--border); font-size: .7rem; cursor: pointer; transition: color .2s; }
+    .admin-hint:hover { color: var(--muted); }
+
+    /* ════════════════════════════════
+       SCREEN 2 — CANVAS
+    ════════════════════════════════ */
+    #s-canvas {
+      padding: 0; gap: 0;
+      align-items: stretch; justify-content: flex-start;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 18px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .topbar-logo { font-size: 1.35rem; font-weight: 900; letter-spacing: -1px; }
+    .topbar-logo .w { display: inline-block; color: var(--blue); animation: flipWM 2s ease-in-out infinite; }
+    .topbar-user { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .88rem; }
+    .online-dot { width: 7px; height: 7px; background: var(--success); border-radius: 50%; }
+
+    .canvas-wrap {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 12px; overflow: hidden; min-height: 0;
+    }
+    #dc {
+      background: white; border: 2px solid var(--border); border-radius: 12px;
+      cursor: crosshair; touch-action: none;
+      box-shadow: 0 0 40px rgba(0,0,0,.5);
+      max-width: 100%; max-height: 100%;
+    }
+
+    .toolbar {
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 10px 16px 14px; flex-shrink: 0;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .tool-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .vsep { width: 1px; height: 26px; background: var(--border); flex-shrink: 0; }
+
+    /* Color swatches */
+    .swatch {
+      width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+      border: 2.5px solid transparent; transition: transform .15s, border-color .15s;
+      flex-shrink: 0;
+    }
+    .swatch:hover { transform: scale(1.2); }
+    .swatch.on { border-color: #fff; transform: scale(1.2); }
+    .swatch[data-c="#ffffff"] { border-color: #334; }
+    .swatch[data-c="#ffffff"].on { border-color: #fff; }
+
+    /* Size buttons */
+    .sz {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: var(--surface2); border: 1px solid var(--border);
+      cursor: pointer; color: var(--text); font-family: inherit;
+      font-size: .75rem; font-weight: 700; transition: all .15s;
+    }
+    .sz:hover, .sz.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+    /* Icon buttons */
+    .icn {
+      width: 36px; height: 36px; border-radius: 8px;
+      background: var(--surface2); border: 1px solid var(--border);
+      cursor: pointer; font-size: 1rem; display: flex;
+      align-items: center; justify-content: center; transition: all .15s;
+    }
+    .icn:hover { border-color: var(--blue); }
+    .icn.on { background: var(--blue); border-color: var(--blue); }
+
+    .scan-row { display: flex; justify-content: center; }
+
+    /* ════════════════════════════════
+       SCREEN 3 — WAITING
+    ════════════════════════════════ */
+    #s-wait {
+      background: radial-gradient(ellipse at 50% 40%, #0d1f3c 0%, var(--bg) 70%);
+    }
+    .pulse-wrap {
+      position: relative; width: 110px; height: 110px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pulse-wrap::before, .pulse-wrap::after {
+      content: ''; position: absolute;
+      border: 2px solid var(--blue); border-radius: 50%;
+      animation: pulse 2s ease-out infinite;
+    }
+    .pulse-wrap::after { animation-delay: 1s; }
+    @keyframes pulse {
+      0%   { width: 56px; height: 56px; opacity: 1; }
+      100% { width: 110px; height: 110px; opacity: 0; }
+    }
+    .pulse-core {
+      width: 56px; height: 56px; background: var(--blue); border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.6rem; z-index: 1;
+    }
+    .wait-label { text-align: center; }
+    .wait-label h2 { font-size: 1.3rem; margin-bottom: 6px; }
+    .wait-label p { color: var(--muted); font-size: .88rem; }
+
+    /* ════════════════════════════════
+       SCREEN 4 — REVEAL
+    ════════════════════════════════ */
+    #s-reveal {
+      background: radial-gradient(ellipse at 50% 40%, #091830 0%, var(--bg) 70%);
+    }
+    .reveal-badge {
+      font-size: 1.5rem; font-weight: 900; letter-spacing: 3px;
+      color: var(--cyan); text-shadow: 0 0 32px rgba(34,211,238,.5);
+      animation: popIn .4s cubic-bezier(.175,.885,.32,1.275);
+    }
+    @keyframes popIn {
+      from { opacity:0; transform:scale(.6); }
+      to   { opacity:1; transform:scale(1); }
+    }
+    .reveal-pct { font-size: 4.5rem; font-weight: 900; color: var(--blue-lt); line-height: 1;
+      text-shadow: 0 0 48px rgba(59,130,246,.6); }
+    .reveal-pct-label { color: var(--muted); font-size: .8rem; letter-spacing: 2px; text-transform: uppercase; }
+
+    .reveal-drawings { display: flex; gap: 20px; align-items: center; }
+    .reveal-drw { text-align: center; }
+    .reveal-drw img {
+      width: 170px; height: 170px; object-fit: contain;
+      border: 2px solid var(--border); border-radius: 12px; background: #fff;
+      box-shadow: 0 0 24px rgba(0,0,0,.4);
+    }
+    .reveal-name { margin-top: 7px; color: var(--muted); font-size: .82rem; }
+    .reveal-vs { display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--muted); font-size: .75rem; }
+
+    /* ════════════════════════════════
+       SCREEN 5 — CHAT
+    ════════════════════════════════ */
+    #s-chat {
+      padding: 0; gap: 0;
+      align-items: stretch; justify-content: flex-start;
+    }
+    .chat-hdr {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 14px; display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+    }
+    .chat-hdr-imgs { display: flex; gap: 6px; }
+    .chat-hdr-img {
+      width: 46px; height: 46px; border-radius: 8px;
+      object-fit: contain; background: #fff; border: 1px solid var(--border);
+    }
+    .chat-hdr-info { flex: 1; min-width: 0; }
+    .chat-hdr-name { font-weight: 700; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-hdr-score { color: var(--blue-lt); font-size: .78rem; }
+    .btn-leave { padding: 7px 14px; font-size: .82rem; width: auto; flex-shrink: 0; }
+
+    .chat-msgs {
+      flex: 1; overflow-y: auto; padding: 14px;
+      display: flex; flex-direction: column; gap: 6px; min-height: 0;
+    }
+    .chat-msgs::-webkit-scrollbar { width: 3px; }
+    .chat-msgs::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .msg-wrap { display: flex; flex-direction: column; }
+    .msg-wrap.me { align-items: flex-end; }
+    .msg-wrap.them { align-items: flex-start; }
+    .msg-from { font-size: .72rem; color: var(--muted); margin-bottom: 2px; padding: 0 4px; }
+    .bubble {
+      max-width: 72%; padding: 9px 13px; border-radius: 14px;
+      font-size: .88rem; line-height: 1.45; word-break: break-word;
+    }
+    .me .bubble { background: var(--blue); color: #fff; border-bottom-right-radius: 4px; }
+    .them .bubble { background: var(--surface2); color: var(--text); border-bottom-left-radius: 4px; }
+    .msg-time { font-size: .68rem; color: rgba(255,255,255,.45); margin-top: 3px; text-align: right; }
+    .them .msg-time { color: var(--muted); text-align: left; }
+    .sys-msg { text-align: center; color: var(--muted); font-size: .78rem; padding: 6px 0; }
+
+    .chat-foot {
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 10px 14px; display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0;
+    }
+    .chat-inp {
+      flex: 1; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 22px; padding: 9px 16px; color: var(--text);
+      font-family: inherit; font-size: .9rem; resize: none; outline: none;
+      max-height: 100px; overflow-y: auto; line-height: 1.4;
+    }
+    .chat-inp:focus { border-color: var(--blue); }
+    .send-btn {
+      width: 42px; height: 42px; border-radius: 50%; background: var(--blue);
+      border: none; color: #fff; font-size: 1.1rem; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all .2s; flex-shrink: 0;
+    }
+    .send-btn:hover { background: var(--blue2); box-shadow: 0 0 20px rgba(59,130,246,.5); }
+
+    /* ════════════════════════════════
+       SCREEN 6 — ADMIN
+    ════════════════════════════════ */
+    #s-admin {
+      padding: 0; align-items: stretch; justify-content: flex-start;
+      overflow-y: auto;
+    }
+    .admin-login-wrap {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100dvh; gap: 20px; padding: 20px;
+    }
+    .admin-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 32px 36px;
+      display: flex; flex-direction: column; gap: 14px;
+      width: 100%; max-width: 340px;
+    }
+    .admin-card h2 { text-align: center; font-size: 1.1rem; color: var(--blue-lt); }
+    .form-err { color: var(--danger); font-size: .82rem; text-align: center; display: none; }
+
+    .admin-dash {
+      display: none; flex-direction: column; gap: 20px;
+      max-width: 860px; margin: 0 auto; width: 100%; padding: 24px;
+    }
+    .dash-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .dash-sub { color: var(--muted); font-size: .78rem; }
+    .dash-btns { display: flex; gap: 8px; }
+    .dash-btns .btn { width: auto; padding: 7px 14px; font-size: .82rem; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 14px; }
+    .stat-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; text-align: center;
+    }
+    .stat-n { font-size: 2.6rem; font-weight: 700; color: var(--blue-lt); line-height: 1; }
+    .stat-l { color: var(--muted); font-size: .78rem; margin-top: 4px; }
+
+    .table-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px;
+    }
+    .table-box h3 {
+      color: var(--blue-lt); font-size: .78rem;
+      text-transform: uppercase; letter-spacing: 1px; margin-bottom: 14px;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); font-size: .82rem; }
+    th { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .5px; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--surface2); }
+    .empty { text-align: center; color: var(--muted); padding: 20px; font-size: .82rem; }
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 2px 8px; border-radius: 20px; font-size: .72rem; font-weight: 600;
+    }
+    .badge-b { background: rgba(59,130,246,.2); color: var(--blue-lt); }
+    .badge-g { background: rgba(34,197,94,.2); color: #4ade80; }
+
+    /* ── TOASTS ── */
+    #toasts {
+      position: fixed; top: 16px; right: 16px; z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+    }
+    .toast {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-left: 3px solid var(--blue); border-radius: 10px;
+      padding: 11px 16px; font-size: .88rem; max-width: 280px;
+      box-shadow: 0 4px 24px rgba(0,0,0,.4);
+      animation: toastIn .25s ease;
+    }
+    .toast-err { border-left-color: var(--danger); }
+    @keyframes toastIn { from { transform:translateX(110%); opacity:0; } to { transform:translateX(0); opacity:1; } }
+
+    /* ── RESPONSIVE ── */
+    @media(max-width:480px) {
+      .nick-card { padding: 24px 18px; }
+      .logo { font-size: 2rem; }
+      .reveal-drw img { width: 130px; height: 130px; }
+      .reveal-drawings { gap: 12px; }
+      .reveal-pct { font-size: 3.5rem; }
+    }
+    @media(max-width:360px) {
+      .reveal-drawings { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- TOASTS -->
+<div id="toasts"></div>
+
+<!-- ══════════════════════════════════
+     S1 — NICKNAME
+══════════════════════════════════ -->
+<div id="s-nick" class="screen active">
+  <div class="logo"><span>Dra</span><span class="w">W</span><span>atch</span></div>
+  <div class="logo-tagline">draw · match · connect</div>
+
+  <div class="nick-card">
+    <div class="nick-desc">
+      Çiz, tara, eşleş.<br>Başlamak için bir takma ad seç.
+    </div>
+    <input id="ni" type="text" placeholder="Takma adın..." maxlength="20" autocomplete="off" spellcheck="false">
+    <button class="btn btn-primary" id="start-btn">Çizime Başla →</button>
+  </div>
+
+  <span class="admin-hint" id="admin-link">⬤</span>
+</div>
+
+<!-- ══════════════════════════════════
+     S2 — CANVAS
+══════════════════════════════════ -->
+<div id="s-canvas" class="screen">
+  <div class="topbar">
+    <div class="topbar-logo"><span>Dra</span><span class="w">W</span><span>atch</span></div>
+    <div class="topbar-user">
+      <div class="online-dot"></div>
+      <span id="tnick">—</span>
+    </div>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="dc"></canvas>
+  </div>
+
+  <div class="toolbar">
+    <div class="tool-row" id="palette"></div>
+    <div class="tool-row">
+      <button class="sz on" data-s="4">S</button>
+      <button class="sz" data-s="10">M</button>
+      <button class="sz" data-s="20">L</button>
+      <div class="vsep"></div>
+      <div class="icn" id="eraser" title="Silgi">⬜</div>
+      <div class="icn" id="clearbtn" title="Temizle">🗑</div>
+      <div class="vsep"></div>
+      <div class="scan-row" style="flex:1;display:flex;justify-content:flex-end;">
+        <button class="btn btn-scan" id="scan-btn" style="width:auto;">TARA</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════
+     S3 — WAITING
+══════════════════════════════════ -->
+<div id="s-wait" class="screen">
+  <div class="pulse-wrap"><div class="pulse-core">🎨</div></div>
+  <div class="wait-label">
+    <h2>Eşleşme Aranıyor...</h2>
+    <p>Sana benzer çizen biri bekleniyor</p>
+  </div>
+  <button class="btn btn-ghost" style="max-width:200px" id="cancel-btn">İptal Et</button>
+</div>
+
+<!-- ══════════════════════════════════
+     S4 — REVEAL
+══════════════════════════════════ -->
+<div id="s-reveal" class="screen">
+  <div class="reveal-badge">EŞLEŞTİNİZ! 🎉</div>
+  <div style="text-align:center">
+    <div class="reveal-pct" id="rpct">0%</div>
+    <div class="reveal-pct-label">benzerlik</div>
+  </div>
+  <div class="reveal-drawings" id="rdrw"></div>
+  <button class="btn btn-primary" style="max-width:220px" id="go-chat">Sohbete Başla →</button>
+</div>
+
+<!-- ══════════════════════════════════
+     S5 — CHAT
+══════════════════════════════════ -->
+<div id="s-chat" class="screen">
+  <div class="chat-hdr">
+    <div class="chat-hdr-imgs" id="chdr-imgs"></div>
+    <div class="chat-hdr-info">
+      <div class="chat-hdr-name" id="chdr-name"></div>
+      <div class="chat-hdr-score" id="chdr-score"></div>
+    </div>
+    <button class="btn btn-ghost btn-leave" id="leave-btn">Çık</button>
+  </div>
+  <div class="chat-msgs" id="cmsg">
+    <div class="sys-msg">Sohbet başladı — merhaba de! 👋</div>
+  </div>
+  <div class="chat-foot">
+    <textarea class="chat-inp" id="cinp" placeholder="Mesaj yaz..." rows="1" maxlength="500"></textarea>
+    <button class="send-btn" id="send-btn">➤</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════
+     S6 — ADMIN
+══════════════════════════════════ -->
+<div id="s-admin" class="screen">
+
+  <div class="admin-login-wrap" id="alog">
+    <div class="logo" style="font-size:1.8rem"><span>Dra</span><span class="w">W</span><span>atch</span></div>
+    <div class="admin-card">
+      <h2>Admin Girişi</h2>
+      <input id="au" type="text" placeholder="Kullanıcı adı" autocomplete="off">
+      <input id="ap" type="password" placeholder="Şifre">
+      <div class="form-err" id="aerr">Hatalı kullanıcı adı veya şifre</div>
+      <button class="btn btn-primary" id="alogin-btn">Giriş Yap</button>
+      <button class="btn btn-ghost" id="aback-btn">← Geri</button>
+    </div>
+  </div>
+
+  <div class="admin-dash" id="adash">
+    <div class="dash-top">
+      <div>
+        <div class="logo" style="font-size:1.3rem"><span>Dra</span><span class="w">W</span><span>atch</span>
+          <span style="color:var(--muted);font-weight:400;font-size:.8rem;margin-left:6px">Admin</span>
+        </div>
+        <div class="dash-sub" id="atime"></div>
+      </div>
+      <div class="dash-btns">
+        <button class="btn btn-ghost" id="aref">Yenile</button>
+        <button class="btn btn-ghost" id="alout">Çıkış</button>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-box"><div class="stat-n" id="sa-on">-</div><div class="stat-l">Online</div></div>
+      <div class="stat-box"><div class="stat-n" id="sa-wt">-</div><div class="stat-l">Bekleyen</div></div>
+      <div class="stat-box"><div class="stat-n" id="sa-rm">-</div><div class="stat-l">Aktif Oda</div></div>
+    </div>
+
+    <div class="table-box">
+      <h3>Bekleme Kuyruğu</h3>
+      <div id="at-queue"></div>
+    </div>
+
+    <div class="table-box">
+      <h3>Aktif Sohbet Odaları</h3>
+      <div id="at-rooms"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ════════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════════
+let nick = '';
+let socket = null;
+let myId = null;
+let roomId = null;
+let matchData = null;
+let adminTok = null;
+
+const COLORS = ['#111111','#ef4444','#3b82f6','#22c55e','#f59e0b','#a855f7','#f97316','#e2e8f0'];
+let curColor = '#111111';
+let brushSz = 4;
+let erasing = false;
+let painting = false;
+let lx = 0, ly = 0;
+
+// ════════════════════════════════════════════════
+// SCREEN
+// ════════════════════════════════════════════════
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('s-' + id).classList.add('active');
+}
+
+// ════════════════════════════════════════════════
+// TOAST
+// ════════════════════════════════════════════════
+function toast(msg, err) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (err ? ' toast-err' : '');
+  el.textContent = msg;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// ════════════════════════════════════════════════
+// ROUTING (hash)
+// ════════════════════════════════════════════════
+function route() {
+  if (window.location.hash === '#admin') show('admin');
+}
+window.addEventListener('hashchange', route);
+
+// ════════════════════════════════════════════════
+// NICKNAME SCREEN
+// ════════════════════════════════════════════════
+const ni = document.getElementById('ni');
+ni.addEventListener('keydown', e => e.key === 'Enter' && launch());
+document.getElementById('start-btn').addEventListener('click', launch);
+document.getElementById('admin-link').addEventListener('click', () => {
+  window.location.hash = '#admin';
+});
+
+function launch() {
+  const v = ni.value.trim();
+  if (v.length < 2) { toast('En az 2 karakter gir', true); return; }
+  nick = v;
+  document.getElementById('tnick').textContent = nick;
+  initSocket();
+  show('canvas');
+  initCanvas();
+}
+
+// ════════════════════════════════════════════════
+// SOCKET
+// ════════════════════════════════════════════════
+function initSocket() {
+  socket = io();
+  socket.on('connect', () => { myId = socket.id; });
+
+  socket.on('waiting', () => show('wait'));
+
+  socket.on('matched', data => {
+    matchData = data;
+    roomId = data.roomId;
+    showReveal(data);
+  });
+
+  socket.on('chat_message', msg => addMsg(msg));
+
+  socket.on('partner_left', () => {
+    toast('Eşleşme ortağın ayrıldı.');
+    addSys('Eşleşme ortağın sohbetten ayrıldı.');
+  });
+}
+
+// ════════════════════════════════════════════════
+// CANVAS
+// ════════════════════════════════════════════════
+const cv = document.getElementById('dc');
+const cx = cv.getContext('2d');
+
+function initCanvas() {
+  const wrap = document.querySelector('.canvas-wrap');
+  const sz = Math.min(wrap.clientWidth - 24, wrap.clientHeight - 24, 560);
+  cv.width = sz; cv.height = sz;
+  cx.fillStyle = 'white';
+  cx.fillRect(0, 0, sz, sz);
+  cx.lineJoin = 'round'; cx.lineCap = 'round';
+}
+
+// Build color palette
+const pal = document.getElementById('palette');
+COLORS.forEach(c => {
+  const sw = document.createElement('div');
+  sw.className = 'swatch' + (c === curColor ? ' on' : '');
+  sw.dataset.c = c;
+  sw.style.background = c;
+  sw.addEventListener('click', () => {
+    document.querySelectorAll('.swatch').forEach(s => s.classList.remove('on'));
+    sw.classList.add('on');
+    curColor = c;
+    erasing = false;
+    document.getElementById('eraser').classList.remove('on');
+  });
+  pal.appendChild(sw);
+});
+
+// Size buttons
+document.querySelectorAll('.sz').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.sz').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    brushSz = parseInt(b.dataset.s);
+  });
+});
+
+// Eraser
+document.getElementById('eraser').addEventListener('click', function() {
+  erasing = !erasing;
+  this.classList.toggle('on', erasing);
+});
+
+// Clear
+document.getElementById('clearbtn').addEventListener('click', () => {
+  cx.fillStyle = 'white';
+  cx.fillRect(0, 0, cv.width, cv.height);
+});
+
+// Draw events
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (cv.width / r.width),
+    y: (e.clientY - r.top)  * (cv.height / r.height)
+  };
+}
+function startPaint(e) {
+  painting = true;
+  const p = pos(e);
+  lx = p.x; ly = p.y;
+  cx.beginPath();
+  cx.fillStyle = erasing ? 'white' : curColor;
+  cx.arc(lx, ly, (erasing ? brushSz * 2 : brushSz) / 2, 0, Math.PI * 2);
+  cx.fill();
+}
+function paint(e) {
+  if (!painting) return;
+  const p = pos(e);
+  cx.beginPath();
+  cx.strokeStyle = erasing ? 'white' : curColor;
+  cx.lineWidth = erasing ? brushSz * 2.5 : brushSz;
+  cx.moveTo(lx, ly); cx.lineTo(p.x, p.y); cx.stroke();
+  lx = p.x; ly = p.y;
+}
+function stopPaint() { painting = false; }
+
+cv.addEventListener('mousedown', startPaint);
+cv.addEventListener('mousemove', paint);
+cv.addEventListener('mouseup', stopPaint);
+cv.addEventListener('mouseleave', stopPaint);
+cv.addEventListener('touchstart', e => { e.preventDefault(); startPaint(e.touches[0]); }, { passive: false });
+cv.addEventListener('touchmove', e => { e.preventDefault(); paint(e.touches[0]); }, { passive: false });
+cv.addEventListener('touchend', stopPaint);
+
+// Fingerprint
+function fingerprint() {
+  const off = document.createElement('canvas');
+  off.width = 64; off.height = 64;
+  const oc = off.getContext('2d');
+  oc.drawImage(cv, 0, 0, 64, 64);
+  const d = oc.getImageData(0, 0, 64, 64).data;
+  const g = [];
+  for (let i = 0; i < d.length; i += 4)
+    g.push(Math.round(.299 * d[i] + .587 * d[i+1] + .114 * d[i+2]));
+  return g;
+}
+
+// SCAN button
+document.getElementById('scan-btn').addEventListener('click', () => {
+  const d = cx.getImageData(0, 0, cv.width, cv.height).data;
+  let hasInk = false;
+  for (let i = 0; i < d.length; i += 4)
+    if (d[i] < 200 || d[i+1] < 200 || d[i+2] < 200) { hasInk = true; break; }
+  if (!hasInk) { toast('Önce bir şeyler çiz!', true); return; }
+
+  const fp = fingerprint();
+  const preview = cv.toDataURL('image/jpeg', .65);
+  show('wait');
+  socket.emit('scan', { nickname: nick, fingerprint: fp, preview });
+});
+
+document.getElementById('cancel-btn').addEventListener('click', () => {
+  socket.emit('cancel_scan');
+  show('canvas');
+});
+
+// ════════════════════════════════════════════════
+// REVEAL
+// ════════════════════════════════════════════════
+function showReveal(data) {
+  show('reveal');
+
+  // Animate percentage
+  const el = document.getElementById('rpct');
+  let cur = 0;
+  const iv = setInterval(() => {
+    cur = Math.min(cur + 2, data.score);
+    el.textContent = cur + '%';
+    if (cur >= data.score) clearInterval(iv);
+  }, 25);
+
+  // Drawings
+  const wrap = document.getElementById('rdrw');
+  wrap.innerHTML = '';
+  data.users.forEach((u, i) => {
+    if (i === 1) {
+      const vs = document.createElement('div');
+      vs.className = 'reveal-vs';
+      vs.innerHTML = '<span style="font-size:1.4rem">⚡</span><span>vs</span>';
+      wrap.appendChild(vs);
+    }
+    const div = document.createElement('div');
+    div.className = 'reveal-drw';
+    const img = document.createElement('img');
+    img.src = data.drawings[u.id];
+    const nm = document.createElement('div');
+    nm.className = 'reveal-name';
+    nm.textContent = u.nickname + (u.id === myId ? ' (sen)' : '');
+    div.appendChild(img); div.appendChild(nm);
+    wrap.appendChild(div);
+  });
+}
+
+document.getElementById('go-chat').addEventListener('click', () => {
+  if (!matchData) return;
+  setupChat(matchData);
+  show('chat');
+});
+
+// ════════════════════════════════════════════════
+// CHAT
+// ════════════════════════════════════════════════
+function setupChat(data) {
+  const imgs = document.getElementById('chdr-imgs');
+  imgs.innerHTML = '';
+  data.users.forEach(u => {
+    const img = document.createElement('img');
+    img.src = data.drawings[u.id];
+    img.className = 'chat-hdr-img';
+    img.title = u.nickname;
+    imgs.appendChild(img);
+  });
+  const partner = data.users.find(u => u.id !== myId);
+  document.getElementById('chdr-name').textContent = partner?.nickname || 'Anonim';
+  document.getElementById('chdr-score').textContent = `%${data.score} benzerlik`;
+  document.getElementById('cmsg').innerHTML = '<div class="sys-msg">Sohbet başladı 👋</div>';
+}
+
+function addMsg(msg) {
+  const box = document.getElementById('cmsg');
+  const isMe = msg.from === nick;
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-wrap ' + (isMe ? 'me' : 'them');
+
+  if (!isMe) {
+    const fr = document.createElement('div');
+    fr.className = 'msg-from';
+    fr.textContent = msg.from;
+    wrap.appendChild(fr);
+  }
+
+  const bub = document.createElement('div');
+  bub.className = 'bubble';
+  bub.textContent = msg.text;
+
+  const tm = document.createElement('div');
+  tm.className = 'msg-time';
+  tm.textContent = new Date(msg.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  bub.appendChild(tm);
+
+  wrap.appendChild(bub);
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+}
+
+function addSys(txt) {
+  const box = document.getElementById('cmsg');
+  const d = document.createElement('div');
+  d.className = 'sys-msg';
+  d.textContent = txt;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+const cinp = document.getElementById('cinp');
+document.getElementById('send-btn').addEventListener('click', sendMsg);
+cinp.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
+});
+function sendMsg() {
+  const t = cinp.value.trim();
+  if (!t || !roomId) return;
+  socket.emit('chat_message', { roomId, text: t });
+  cinp.value = '';
+}
+
+document.getElementById('leave-btn').addEventListener('click', () => {
+  if (roomId) { socket.emit('leave_room', { roomId }); roomId = null; matchData = null; }
+  cx.fillStyle = 'white';
+  cx.fillRect(0, 0, cv.width, cv.height);
+  show('canvas');
+  toast('Yeni bir çizim yapabilirsin!');
+});
+
+// ════════════════════════════════════════════════
+// ADMIN
+// ════════════════════════════════════════════════
+document.getElementById('aback-btn').addEventListener('click', () => {
+  history.pushState('', document.title, window.location.pathname);
+  show('nick');
+});
+document.getElementById('alogin-btn').addEventListener('click', doAdminLogin);
+document.getElementById('au').addEventListener('keydown', e => e.key === 'Enter' && doAdminLogin());
+document.getElementById('ap').addEventListener('keydown', e => e.key === 'Enter' && doAdminLogin());
+
+async function doAdminLogin() {
+  const u = document.getElementById('au').value;
+  const p = document.getElementById('ap').value;
+  const err = document.getElementById('aerr');
+  err.style.display = 'none';
+
+  const r = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: u, password: p })
+  });
+  const d = await r.json();
+  if (d.ok) {
+    adminTok = d.token;
+    document.getElementById('alog').style.display = 'none';
+    document.getElementById('adash').style.display = 'flex';
+    loadAdmin();
+  } else {
+    err.style.display = 'block';
+  }
+}
+
+document.getElementById('aref').addEventListener('click', loadAdmin);
+document.getElementById('alout').addEventListener('click', () => {
+  adminTok = null;
+  document.getElementById('alog').style.display = 'flex';
+  document.getElementById('adash').style.display = 'none';
+  document.getElementById('au').value = '';
+  document.getElementById('ap').value = '';
+});
+
+async function loadAdmin() {
+  if (!adminTok) return;
+  const r = await fetch('/api/admin/stats', { headers: { 'authorization': adminTok } });
+  const d = await r.json();
+
+  document.getElementById('sa-on').textContent = d.online;
+  document.getElementById('sa-wt').textContent = d.waiting;
+  document.getElementById('sa-rm').textContent = d.rooms;
+  document.getElementById('atime').textContent = 'Son güncelleme: ' + new Date().toLocaleTimeString('tr-TR');
+
+  const qEl = document.getElementById('at-queue');
+  if (!d.queueList.length) {
+    qEl.innerHTML = '<div class="empty">Bekleyen kullanıcı yok</div>';
+  } else {
+    qEl.innerHTML = `<table><thead><tr><th>Takma Ad</th><th>Bekleme</th></tr></thead><tbody>
+      ${d.queueList.map(u => `<tr><td>${esc(u.nickname)}</td><td>${u.waiting}s</td></tr>`).join('')}
+    </tbody></table>`;
+  }
+
+  const rEl = document.getElementById('at-rooms');
+  if (!d.roomList.length) {
+    rEl.innerHTML = '<div class="empty">Aktif oda yok</div>';
+  } else {
+    rEl.innerHTML = `<table><thead><tr><th>Oda</th><th>Kullanıcılar</th><th>Benzerlik</th><th>Mesaj</th></tr></thead><tbody>
+      ${d.roomList.map(r => `<tr>
+        <td><span class="badge badge-b">#${esc(r.id)}</span></td>
+        <td>${r.users.map(esc).join(' &amp; ')}</td>
+        <td><span class="badge badge-g">%${r.score}</span></td>
+        <td>${r.messages}</td>
+      </tr>`).join('')}
+    </tbody></table>`;
+  }
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Init
+route();
+</script>
+</body>
+</html>
