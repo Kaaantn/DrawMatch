@@ -80,7 +80,9 @@ io.on('connection', (socket) => {
       }
     }
 
-    if (best && bestScore >= 15) {
+    // 30sn+ bekliyorsa herkesle eşleş, yoksa min %5 benzerlik yeterli
+    const waitingTooLong = best && (Date.now() - best.joinedAt) > 30000;
+    if (best && (bestScore >= 5 || waitingTooLong)) {
       // Match found
       queue.splice(bestIdx, 1);
       const roomId = 'room_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
